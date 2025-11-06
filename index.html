@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>EcoVision Pro — AI 환경 데이터 대시보드</title>
+
+<!-- CDN: Chart.js, TensorFlow.js, FontAwesome -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"/>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.3.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.9.0/dist/tf.min.js"></script>
+
+<style>
+:root{
+  --bg:#f6fbf7;
+  --card:#ffffff;
+  --accent:#2f9d63;
+  --muted:#6b6b6b;
+  --glass: rgba(255,255,255,0.7);
+}
+*{box-sizing:border-box}
+body{
+  margin:0; font-family:"Noto Sans KR", "Inter", Arial, sans-serif;
+  background: linear-gradient(180deg,#ecf9f0 0%,var(--bg) 100%);
+  color:#111;
+  -webkit-font-smoothing:antialiased;
+}
+.header {
+  padding:36px 6%;
+  display:flex; gap:20px; align-items:center; justify-content:space-between;
+}
+.brand {
+  display:flex; gap:16px; align-items:center;
+}
+.brand .logo {
+  width:64px; height:64px; background:linear-gradient(135deg,#61d08f,#2f9d63);
+  border-radius:12px; display:flex; align-items:center; justify-content:center;
+  color:white; font-weight:800; font-size:22px; box-shadow:0 8px 20px rgba(47,157,99,0.18);
+}
+.brand h1{margin:0;font-size:20px}
+.header-right {display:flex; gap:12px; align-items:center;}
+.btn {
+  background:var(--accent); color:white; border:none; padding:10px 14px;
+  border-radius:10px; cursor:pointer; font-weight:600;
+  box-shadow:0 6px 18px rgba(47,157,99,0.14);
+}
+.secondary { background:transparent; color:var(--accent); border:1px solid rgba(47,157,99,0.14);}
+.small { padding:8px 10px; font-size:13px; border-radius:8px; }
+.container { padding:20px 6%; display:grid; gap:20px; grid-template-columns: 1.4fr 1fr; align-items:start; }
+
+/* Cards */
+.card { background:var(--card); border-radius:14px; padding:18px; box-shadow:0 8px 24px rgba(16,30,19,0.04); }
+.kpi { display:flex; gap:12px; align-items:center; justify-content:space-between; }
+.kpi .left { display:flex; gap:12px; align-items:center; }
+.kpi .dot { width:46px; height:46px; border-radius:10px; display:flex; align-items:center; justify-content:center; color:white; font-weight:700; font-size:18px;}
+.kpi h3 { margin:0; font-size:14px; color:var(--muted); }
+.kpi p { margin:0; font-weight:700; font-size:20px; }
+
+/* Chart area */
+.chartWrap { padding-top:8px; }
+.controls { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+
+/* Forms */
+.formRow { display:flex; gap:10px; align-items:center; margin-top:10px; }
+.formRow input[type="number"], .formRow select {
+  padding:10px 12px; border-radius:8px; border:1px solid #e6efe8; width:140px;
+}
+.formCol { display:flex; flex-direction:column; gap:8px; }
+
+/* mission/points */
+.missionList { display:flex; flex-direction:column; gap:8px; margin-top:10px; }
+.missionItem { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px; border-radius:10px; background:linear-gradient(180deg,#f8fff8,#ffffff); }
+
+/* tips */
+.tips { display:grid; gap:12px; grid-template-columns:1fr 1fr; margin-top:12px; }
+.tip { padding:12px; border-radius:10px; background:linear-gradient(180deg,#ffffff,#f7fff7); border:1px solid rgba(47,157,99,0.06); }
+
+/* footer */
+.footer { padding:24px 6%; color:var(--muted); font-size:14px; margin-top:20px; }
+
+/* responsive */
+@media (max-width:980px){
+  .container{ grid-template-columns:1fr; }
+  .brand h1{font-size:18px}
+  .header{padding:18px 5%}
+  .chartWrap canvas{height:260px !important}
+  .tips{grid-template-columns:1fr}
+}
+.dark {
+  --bg:#0f1720; --card:#0b1120; --accent:#4ad47a; --muted:#9aa6a0;
+  background: linear-gradient(180deg,#071018 0%, #071218 100%);
+  color: #dcefe0;
+}
+.dark .card{ background: rgba(255,255,255,0.03); box-shadow:none; border:1px solid rgba(255,255,255,0.03);}
+.dark .btn { box-shadow:none; }
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<div class="header">
+  <div class="brand">
+    <div class="logo">EV</div>
+    <div>
+      <h1>EcoVision Pro</h1>
+      <div style="font-size:13px;color:var(--muted)">데이터·AI 기반 환경 대시보드</div>
+    </div>
+  </div>
+
+  <div class="header-right">
+    <button class="small secondary" id="exportBtn"><i class="fa-solid fa-arrow-up-right-from-square"></i> 데이터 내보내기</button>
+    <button class="small secondary" id="resetBtn"><i class="fa-solid fa-rotate-left"></i> 초기화</button>
+    <button class="btn small" id="toggleTheme"><i class="fa-solid fa-moon"></i> 다크모드</button>
+  </div>
+</div>
+
+<!-- LAYOUT -->
+<div class="container">
+
+  <!-- LEFT: MAIN DASHBOARD -->
+  <div>
+    <!-- KPI CARDS -->
+    <div class="card" id="kpiCard">
+      <div style="display:flex;gap:12px;align-items:center;justify-content:space-between">
+        <div>
+          <div style="font-size:13px;color:var(--muted)">오늘의 지역 (샘플)</div>
+          <div style="display:flex;gap:10px;align-items:center;margin-top:8px">
+            <div class="dot" id="aqiDot" style="background:linear-gradient(135deg,#e57a3a,#ffb86b)">PM</div>
+            <div>
+              <div style="font-weight:800;font-size:18px" id="aqiText">AQI 78 • 보통</div>
+              <div style="font-size:13px;color:var(--muted)">기온 24°C • 습도 62%</div>
+            </div>
+          </div>
+        </div>
+        <div style="text-align:right">
+          <div style="font-size:13px;color:var(--muted)">저장된 포인트</div>
+          <div style="font-weight:700;font-size:20px" id="pointShow">0 pts</div>
+        </div>
+      </div>
+
+      <div class="controls" style="margin-top:16px">
+        <button class="btn" id="loadDataBtn"><i class="fa-solid fa-database"></i> 데이터 불러오기</button>
+        <button class="btn" id="trainModelBtn"><i class="fa-solid fa-robot"></i> 모델 학습</button>
+        <button class="btn" id="predictBtn"><i class="fa-solid fa-chart-line"></i> 미래 예측</button>
+        <button class="secondary small" id="refreshUI"><i class="fa-solid fa-arrows-rotate"></i> UI 갱신</button>
+      </div>
+      <div style="font-size:13px;color:var(--muted);margin-top:12px">설명: 제공된 모의 환경 데이터를 통해 브라우저 내에서 머신러닝 회귀 모델을 학습하고 향후 AQI·CO₂ 값을 예측합니다.</div>
+    </div>
+
+    <!-- CHART CARD -->
+    <div class="card" style="margin-top:16px">
+      <h3 style="margin:0">환경 데이터 시계열</h3>
+      <div class="chartWrap">
+        <canvas id="timeSeriesChart" style="max-height:360px"></canvas>
+      </div>
+    </div>
+
+    <!-- AI Prediction Details -->
+    <div class="card" style="margin-top:16px">
+      <h3 style="margin:0">AI 예측 상세</h3>
+      <div id="predictionInfo" style="margin-top:12px;color:var(--muted)">모델 훈련 후 예측 버튼을 누르면 5년 후 예측값을 표시합니다.</div>
+      <pre id="modelLog" style="margin-top:12px;background:rgba(0,0,0,0.03);padding:12px;border-radius:8px;color:var(--muted);font-size:13px;max-height:140px;overflow:auto"></pre>
+    </div>
+  </div>
+
+  <!-- RIGHT: SIDEBAR (controls, calculator, missions) -->
+  <div>
+    <!-- Carbon Footprint Calculator -->
+    <div class="card">
+      <h3 style="margin:0">탄소발자국 계산기</h3>
+      <div style="font-size:13px;color:var(--muted);margin-top:6px">일상 습관을 입력하면 연간 추정 CO₂(kg)를 보여줘요.</div>
+
+      <div class="formRow" style="margin-top:12px">
+        <div class="formCol">
+          <label>주간 자동차 이용(시간)</label>
+          <input type="number" id="carHours" value="5" min="0">
+        </div>
+        <div class="formCol">
+          <label>주간 대중교통 이용(시간)</label>
+          <input type="number" id="busHours" value="8" min="0">
+        </div>
+      </div>
+
+      <div class="formRow">
+        <div class="formCol">
+          <label>주당 육류 섭취 횟수</label>
+          <input type="number" id="meat" value="4" min="0">
+        </div>
+        <div class="formCol">
+          <label>재활용 실천(주/평균)</label>
+          <select id="recycle">
+            <option value="2">자주(주5+)</option>
+            <option value="1">보통(주3)</option>
+            <option value="0">거의 안함</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <button class="btn" id="calcBtn"><i class="fa-solid fa-calculator"></i> 계산</button>
+        <button class="secondary small" id="saveProfile">프로필 저장</button>
+      </div>
+
+      <div id="carbonResult" style="margin-top:12px;font-weight:700"></div>
+      <div id="carbonTips" style="margin-top:8px;color:var(--muted)"></div>
+    </div>
+
+    <!-- Missions -->
+    <div class="card" style="margin-top:16px">
+      <h3 style="margin:0">친환경 미션</h3>
+      <div class="missionList">
+        <div class="missionItem">
+          <div>대중교통으로 출근/등교하기</div>
+          <div><button class="small btn" onclick="completeMission('대중교통')">인증</button></div>
+        </div>
+        <div class="missionItem">
+          <div>텀블러 사용하기</div>
+          <div><button class="small btn" onclick="completeMission('텀블러')">인증</button></div>
+        </div>
+        <div class="missionItem">
+          <div>재활용 분리 배출</div>
+          <div><button class="small btn" onclick="completeMission('재활용')">인증</button></div>
+        </div>
+      </div>
+
+      <div style="margin-top:12px;font-size:13px;color:var(--muted)">
+        인증하면 포인트 +10. 레벨업 시 뱃지 표시(로컬 저장).
+      </div>
+    </div>
+
+    <!-- Tips -->
+    <div class="card" style="margin-top:16px">
+      <h3 style="margin:0">오늘의 팁</h3>
+      <div class="tips">
+        <div class="tip">🌿 식물 1그루: 연간 약 21kg CO₂ 흡수</div>
+        <div class="tip">🚴️ 30분 자전거: 자동차 대비 큰 CO₂ 절감</div>
+        <div class="tip">💡 전구 LED로 교체 시 전력 절약 효과 우수</div>
+        <div class="tip">📦 택배 상자 재활용으로 자원 절약</div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- FOOTER -->
+<div class="footer">
+  <strong>프로젝트 메모:</strong> 브라우저 내 TensorFlow.js를 이용해 간단 회귀모델을 학습합니다. 실제 배포 시에는 공공데이터(API) 연동 및 백엔드 저장을 권장합니다.
+</div>
+
+<script>
+// ==================== 전역 변수 및 샘플 데이터 ====================
+let timeSeriesChart;
+let history = {
+  years: [2018,2019,2020,2021,2022,2023],
+  co2:    [405.0, 407.5, 410.3, 412.8, 415.4, 418.7], // ppm (예시)
+  aqi:    [55, 62, 71, 68, 75, 78] // 평균 AQI(예시)
+};
+let model; // TensorFlow 모델
+let points = parseInt(localStorage.getItem('eco_points') || '0');
+let level = parseInt(localStorage.getItem('eco_level') || '1');
+
+document.getElementById('pointShow').innerText = `${points} pts`;
+
+// ==================== UI 핸들러 ====================
+document.getElementById('loadDataBtn').addEventListener('click', ()=>{
+  renderChart(history);
+  log('샘플 데이터가 로드되었습니다.');
+});
+document.getElementById('trainModelBtn').addEventListener('click', async ()=>{
+  await trainModel();
+});
+document.getElementById('predictBtn').addEventListener('click', async ()=>{
+  await doPredict();
+});
+document.getElementById('calcBtn').addEventListener('click', calcCarbon);
+document.getElementById('saveProfile').addEventListener('click', saveProfile);
+document.getElementById('toggleTheme').addEventListener('click', toggleTheme);
+document.getElementById('exportBtn').addEventListener('click', exportData);
+document.getElementById('resetBtn').addEventListener('click', resetAll);
+document.getElementById('refreshUI').addEventListener('click', ()=>location.reload());
+
+// ========== Chart.js 시계열 랜더링 ==========
+function renderChart(data, predicted=null){
+  const ctx = document.getElementById('timeSeriesChart').getContext('2d');
+  if(timeSeriesChart) timeSeriesChart.destroy();
+
+  const labels = data.years.map(String).concat(predicted ? predicted.years.map(String) : []);
+  const co2Data = data.co2.concat(predicted ? predicted.co2 : []);
+  const aqiData = data.aqi.concat(predicted ? predicted.aqi : []);
+
+  timeSeriesChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: labels,
+      datasets: [
+        {
+          label: 'CO₂ (ppm)',
+          data: co2Data,
+          borderColor: '#2f9d63',
+          backgroundColor: 'rgba(47,157,99,0.08)',
+          yAxisID: 'y1',
+          tension: 0.25,
+          pointRadius: 4
+        },
+        {
+          label: 'AQI',
+          data: aqiData,
+          borderColor: '#ff8a65',
+          backgroundColor: 'rgba(255,138,101,0.06)',
+          yAxisID: 'y2',
+          tension: 0.25,
+          pointRadius: 4
+        }
+      ]
+    },
+    options: {
+      responsive:true,
+      interaction:{mode:'index', intersect:false},
+      plugins:{legend:{position:'top'}},
+      scales:{
+        y1:{ type:'linear', display:true, position:'left', title:{display:true,text:'CO₂ (ppm)'} },
+        y2:{ type:'linear', display:true, position:'right', grid:{drawOnChartArea:false}, title:{display:true,text:'AQI'} }
+      }
+    }
+  });
+}
+
+// ==================== TensorFlow.js: 간단 회귀 모델 학습 ====================
+async function trainModel(){
+  log('모델 준비 중...');
+  // 데이터: years -> co2
+  // X: years normalized, y: co2
+  const xs = tf.tensor1d(history.years.map(y => y - 2018)); // 0,1,2...
+  const ys = tf.tensor1d(history.co2);
+
+  model = tf.sequential();
+  model.add(tf.layers.dense({units:16, activation:'relu', inputShape:[1]}));
+  model.add(tf.layers.dense({units:8, activation:'relu'}));
+  model.add(tf.layers.dense({units:1}));
+
+  model.compile({optimizer: tf.train.adam(0.05), loss:'meanSquaredError'});
+
+  // 학습
+  const h = await model.fit(xs, ys, {
+    epochs: 250,
+    batchSize: 4,
+    callbacks: {
+      onEpochEnd: (epoch, logs) => {
+        if(epoch % 50 === 0) log(`epoch ${epoch} loss: ${logs.loss.toFixed(4)}`);
+      }
+    }
+  });
+  log('모델 학습 완료. 마지막 loss:' + h.history.loss.slice(-1)[0].toFixed(4));
+  // 메모리 해제
+  xs.dispose(); ys.dispose();
+}
+
+// 예측 함수: 향후 nYears 예측
+async function doPredict(nYears=5){
+  if(!model){ alert('먼저 모델을 학습하세요.'); return; }
+  log('예측 중...');
+  const lastYear = history.years[history.years.length-1];
+  const futureYears = [];
+  for(let i=1;i<=nYears;i++) futureYears.push(lastYear + i);
+
+  // prepare inputs normalized like training
+  const input = tf.tensor1d(futureYears.map(y => y - 2018));
+  const preds = model.predict(input);
+  const predArray = await preds.data();
+
+  // 간단히 AQI 예측은 co2에 비례하는 가중치로 시뮬레이션
+  const predicted = { years: futureYears, co2: Array.from(predArray).map(v=>Number(v.toFixed(2))) };
+  predicted.aqi = predicted.co2.map(v => Math.round( (v - 380) * 0.6 + 40 )); // 시뮬 예시
+
+  renderChart(history, predicted);
+  log(`예측 완료: ${futureYears.join(', ')} -> CO₂: ${predicted.co2.join(', ')}`);
+  document.getElementById('predictionInfo').innerText = `예측(${futureYears[0]}-${futureYears.slice(-1)[0]}): CO₂(예상) ${predicted.co2.map(n=>n.toFixed(1)).join(', ')} ppm\n(간단 시뮬레이션 기반)`;
+  input.dispose(); preds.dispose();
+}
+
+// ==================== 탄소발자국 계산기 (간단 가중치 모델) ====================
+function calcCarbon(){
+  const car = Number(document.getElementById('carHours').value || 0);
+  const bus = Number(document.getElementById('busHours').value || 0);
+  const meat = Number(document.getElementById('meat').value || 0);
+  const recycle = Number(document.getElementById('recycle').value);
+
+  // 매우 단순화된 가중치 모델 (예시)
+  // 자동차 시간: 시간당 1.8 kg CO2, 대중교통: 0.6 kg, 육류 1회=2.5kg, 재활용 가중치 (-)
+  const annual = (
+    (car * 1.8 * 52) +
+    (bus * 0.6 * 52) +
+    (meat * 2.5 * 52) -
+    (recycle * 10) // 재활용 점수 보정
+  );
+  const est = Math.max(0, Math.round(annual));
+  document.getElementById('carbonResult').innerText = `추정 연간 CO₂: ${est.toLocaleString()} kg`;
+  // 팁
+  const tips = [];
+  if(car > 6) tips.push('차량 이용 줄이기: 주 6시간 이상이면 대중교통 권장');
+  if(meat > 4) tips.push('육류 섭취 줄이기: 주 4회 이상이면 채식의 날 도입 제안');
+  if(recycle < 1) tips.push('재활용 습관 강화로 자원 절약');
+
+  document.getElementById('carbonTips').innerText = tips.length ? '추천: ' + tips.join(' / ') : '현재 생활은 비교적 친환경적입니다. 좋은 습관 유지!';
+}
+
+// 프로필 저장
+function saveProfile(){
+  const profile = {
+    carHours: document.getElementById('carHours').value,
+    busHours: document.getElementById('busHours').value,
+    meat: document.getElementById('meat').value,
+    recycle: document.getElementById('recycle').value
+  };
+  localStorage.setItem('eco_profile', JSON.stringify(profile));
+  alert('프로필이 저장되었습니다.');
+}
+
+// ==================== 미션 / 포인트 시스템 ====================
+function completeMission(name){
+  points += 10;
+  localStorage.setItem('eco_points', points);
+  // 레벨업 간단 로직
+  const newLevel = Math.floor(points / 50) + 1;
+  if(newLevel > level){ level = newLevel; localStorage.setItem('eco_level', level); alert(`레벨업! 현재 레벨 ${level}`); }
+  document.getElementById('pointShow').innerText = `${points} pts`;
+  log(`${name} 미션 인증 완료! +10pts`);
+}
+
+// ==================== 기타 유용 함수 ====================
+function toggleTheme(){
+  document.body.classList.toggle('dark');
+}
+function log(msg){
+  const p = document.getElementById('modelLog');
+  const t = new Date().toLocaleTimeString();
+  p.textContent = `[${t}] ${msg}\n` + p.textContent;
+}
+
+// 데이터 내보내기 (localStorage의 주요 항목을 JSON으로)
+function exportData(){
+  const payload = {
+    history,
+    points,
+    level,
+    profile: JSON.parse(localStorage.getItem('eco_profile') || '{}')
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'eco_data_export.json';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// 초기화 (주의)
+function resetAll(){
+  if(!confirm('모든 로컬 데이터가 삭제됩니다. 계속할까요?')) return;
+  localStorage.removeItem('eco_profile');
+  localStorage.removeItem('eco_points');
+  localStorage.removeItem('eco_level');
+  points = 0; level = 1;
+  document.getElementById('pointShow').innerText = `${points} pts`;
+  location.reload();
+}
+
+// 초기 로드: 그래프 렌더 기본
+renderChart(history);
+
+// 로드 시 저장된 포인트/레벨 반영
+document.getElementById('pointShow').innerText = `${points} pts`;
+
+// 간단 AQI 상태 표시 개선
+(function updateKPI(){
+  const latestAQI = history.aqi[history.aqi.length-1];
+  const t = document.getElementById('aqiText');
+  t.innerText = `AQI ${latestAQI} • ${latestAQI > 100 ? '나쁨' : latestAQI > 75 ? '주의' : latestAQI > 50 ? '보통' : '좋음'}`;
+  const dot = document.getElementById('aqiDot');
+  if(latestAQI > 150){ dot.style.background='linear-gradient(135deg,#8b0000,#ff6b6b)'; }
+  else if(latestAQI > 100){ dot.style.background='linear-gradient(135deg,#ff8a65,#ffb86b)'; }
+  else if(latestAQI > 50){ dot.style.background='linear-gradient(135deg,#2f9d63,#7af3a7)'; }
+  else { dot.style.background='linear-gradient(135deg,#2f9d63,#61d08f)'; }
+})();
+</script>
+</body>
+</html>
